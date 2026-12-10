@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mysore Restaurant Analytics</title>
+<style>
+:root{--bg:#191214;--card:#251b1e;--ink:#f8eeee;--mute:#b9a3a7;--red:#e23744;--line:#46303a}
+.light{--bg:#fbf6f6;--card:#fff;--ink:#2a1619;--mute:#75595e;--line:#ecd9dc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+header{background:var(--red);color:#fff;padding:18px 24px}h1{margin:0;font-size:26px}h2{font-size:15px;margin:0 0 12px}
+main{padding:16px;max-width:1300px;margin:auto}
+.bar,.kpis,.grid{display:grid;gap:12px;margin-bottom:12px}
+.bar{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.grid{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+@media(max-width:420px){.grid{grid-template-columns:1fr}}
+section,.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.kpi b{display:block;font-size:30px;color:var(--red)}
+select,input,button{width:100%;padding:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--red)}
+.row{display:grid;grid-template-columns:140px 1fr 60px;gap:8px;align-items:center;margin:5px 0;cursor:pointer}
+.row span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.track i{display:block;height:14px;width:0;background:var(--red);border-radius:0 7px 7px 0;transition:width .7s cubic-bezier(.2,.8,.2,1)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+.wide{overflow-x:auto;margin-bottom:12px}
+@media(prefers-reduced-motion:reduce){.track i{transition:none}}
+</style></head><body>
+<header><h1>Bangalore Restaurant Analytics</h1>Zomato listings. Click any bar to filter.</header>
+<main>
+<div class="bar" id="filters"></div>
+<div class="kpis" id="kpis"></div>
+<div class="grid" id="charts"></div>
+<section class="wide"><h2>Top rated restaurants (at least 100 votes)</h2><table id="top"></table></section>
+</main>
+<script src="data.js"></script>
+<script>
+const C=DATA.col,D=DATA.dict,N=C.name.length,$=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const FIELDS={location:'Location',restaurant_category:'Category',rest_type:'Restaurant type',cuisines:'Cuisines',online_order:'Online order',book_table:'Table booking'};
+const state={};let rows=[];
+for(const[k,label]of Object.entries(FIELDS)){
+ const opts=D[k].map((v,i)=>[v,i]).sort((a,b)=>a[0].localeCompare(b[0]));
+ $('#filters').insertAdjacentHTML('beforeend',`<label>${label}<select id="${k}"><option value="">All</option>${opts.map(o=>`<option value="${o[1]}">${esc(o[0])}</option>`).join('')}</select></label>`);
+ $('#'+k).onchange=e=>{state[k]=e.target.value;draw()};
+}
+$('#filters').insertAdjacentHTML('beforeend',`<label>Minimum rating: <output id="rv">any</output><input type="range" id="min" min="0" max="4.5" step="0.5" value="0"></label><label>Search name<input id="q" placeholder="e.g. cafe"></label><button id="reset">Reset filters</button><button id="csv">Download CSV</button><button id="theme">Light / dark</button>`);
+$('#min').oninput=e=>{$('#rv').textContent=+e.target.value||'any';draw()};
+let timer;$('#q').oninput=()=>{clearTimeout(timer);timer=setTimeout(draw,250)};
+$('#reset').onclick=()=>{for(const k in FIELDS){state[k]='';$('#'+k).value=''}$('#min').value=0;$('#q').value='';$('#rv').textContent='any';draw()};
+$('#theme').onclick=()=>document.body.classList.toggle('light');
+$('#csv').onclick=()=>{
+ const keys=Object.keys(C),cell=v=>`"${String(v).replace(/^[=+\-@](?!1$)/,"'$&").replace(/"/g,'""')}"`;
+ const text=[keys.join(','),...rows.map(i=>keys.map(k=>cell(D[k]?D[k][C[k][i]]:C[k][i]<0?'':C[k][i])).join(','))].join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download='filtered_restaurants.csv';a.click();
+};
+const KPI=[['Listings',0],['Average rating',2],['Average cost for two (₹)',0],['Total votes',0]];
+$('#kpis').innerHTML=KPI.map(k=>`<div class="kpi">${k[0]}<b>0</b></div>`).join('');
+const els=[...document.querySelectorAll('.kpi b')],shown=[0,0,0,0];let frame;
+function count(to){cancelAnimationFrame(frame);const from=[...shown],t0=performance.now();
+ const step=t=>{const p=Math.min(Math.max((t-t0)/700,0),1);to.forEach((v,i)=>{shown[i]=from[i]+(v-from[i])*(1-(1-p)**3);els[i].textContent=shown[i].toLocaleString('en-IN',{minimumFractionDigits:KPI[i][1],maximumFractionDigits:KPI[i][1]})});if(p<1)frame=requestAnimationFrame(step)};
+ frame=requestAnimationFrame(step)}
+const CHARTS=[['location','Top locations'],['cuisines','Popular cuisine combinations'],['rest_type','Restaurant types'],['restaurant_category','Listing categories'],['online_order','Online ordering'],['book_table','Table booking']];
+$('#charts').innerHTML=CHARTS.map(c=>`<section><h2>${c[1]}</h2><div id="c_${c[0]}"></div></section>`).join('');
+function chart(k){
+ const n={};for(const i of rows)n[C[k][i]]=(n[C[k][i]]||0)+1;
+ const top=Object.entries(n).sort((a,b)=>b[1]-a[1]).slice(0,10),box=$('#c_'+k);
+ box.innerHTML=top.map(([id,v])=>`<div class="row" tabindex="0" data-id="${id}" title="${esc(D[k][id])}"><span>${esc(D[k][id])}</span><div class="track"><i></i></div><span>${v.toLocaleString('en-IN')}</span></div>`).join('')||'No listings match. Reset the filters.';
+ box.offsetWidth;
+ box.querySelectorAll('i').forEach((el,j)=>el.style.width=100*top[j][1]/top[0][1]+'%');
+ box.querySelectorAll('.row').forEach(r=>{r.onclick=()=>{state[k]=state[k]===r.dataset.id?'':r.dataset.id;$('#'+k).value=state[k];draw()};r.onkeydown=e=>{if(e.key==='Enter')r.click()}});
+}
+function draw(){
+ const min=+$('#min').value,q=$('#q').value.toLowerCase(),active=Object.entries(state).filter(e=>e[1]!=='');
+ rows=[];let rs=0,rn=0,cs=0,cn=0,votes=0;
+ for(let i=0;i<N;i++){
+  if(active.some(([k,v])=>C[k][i]!=v))continue;
+  const r=C.rating[i],c=C.approx_cost_for_two[i];
+  if(min&&r<min)continue;
+  if(q&&!D.name[C.name[i]].toLowerCase().includes(q))continue;
+  rows.push(i);if(r>=0){rs+=r;rn++}if(c>=0){cs+=c;cn++}votes+=Math.max(C.votes[i],0);
+ }
+ count([rows.length,rn?rs/rn:0,cn?cs/cn:0,votes]);
+ CHARTS.forEach(c=>chart(c[0]));
+ const seen=new Set(),best=rows.filter(i=>C.votes[i]>=100).sort((a,b)=>C.rating[b]-C.rating[a]||C.votes[b]-C.votes[a]).filter(i=>{const key=C.name[i]+'|'+C.location[i];return !seen.has(key)&&seen.add(key)}).slice(0,10);
+ $('#top').innerHTML='<tr><th>Name</th><th>Location</th><th>Rating</th><th>Votes</th><th>Cost for two</th></tr>'+best.map(i=>`<tr><td>${esc(D.name[C.name[i]])}</td><td>${esc(D.location[C.location[i]])}</td><td>${C.rating[i]}</td><td>${C.votes[i]}</td><td>${C.approx_cost_for_two[i]<0?'-':'₹'+C.approx_cost_for_two[i]}</td></tr>`).join('');
+}
+draw();
+</script></body></html>
